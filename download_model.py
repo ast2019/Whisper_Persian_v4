@@ -11,7 +11,8 @@ from transformers import pipeline
 import torch
 from huggingface_hub import snapshot_download
 
-model_name = os.environ.get("MODEL_NAME", "nezamisafa/whisper-persian-v4")
+# همان ترتیب اولویتی که main.py استفاده می‌کند (STT_MODEL بعد MODEL_NAME)
+model_name = os.environ.get("STT_MODEL", os.environ.get("MODEL_NAME", "nezamisafa/whisper-persian-v4"))
 hf_token   = os.environ.get("HF_TOKEN", None)
 cache_dir  = os.environ.get("HF_HOME", "/app/models")
 
