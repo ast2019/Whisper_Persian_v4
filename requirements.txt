@@ -7,7 +7,7 @@ torchaudio==2.3.1+cpu
 
 # Transformers
 transformers==4.44.0
-accelerator>=0.26.0
+accelerate>=0.26.0
 
 # FastAPI + Server
 fastapi==0.115.0

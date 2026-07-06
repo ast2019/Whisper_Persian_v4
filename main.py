@@ -26,7 +26,7 @@ from contextlib import asynccontextmanager
 import torch
 import uvicorn
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from transformers import pipeline
 
 # ─── تنظیمات ──────────────────────────────────────────────────────
@@ -54,7 +54,9 @@ PORT             = int(os.environ.get("PORT", 3000))
 # ─── State ─────────────────────────────────────────────────────────
 
 _model_ready   = False
-_model_lock    = threading.Semaphore(MAX_CONCURRENT)
+# asyncio.Semaphore تا انتظار برای نوبت، event loop را بلاک نکند
+# (Semaphore نخی event loop را می‌بست و /health هنگام شلوغی timeout می‌شد)
+_model_lock    = asyncio.Semaphore(MAX_CONCURRENT)
 _pipe          = None
 _start_time    = time.time()
 _total_requests  = 0
@@ -183,9 +185,14 @@ async def transcribe(
         with _state_lock:
             _waiting_jobs += 1
 
-        acquired = _model_lock.acquire(timeout=30)
-        with _state_lock:
-            _waiting_jobs -= 1
+        try:
+            await asyncio.wait_for(_model_lock.acquire(), timeout=30)
+            acquired = True
+        except asyncio.TimeoutError:
+            acquired = False
+        finally:
+            with _state_lock:
+                _waiting_jobs -= 1
 
         if not acquired:
             with _state_lock:
@@ -200,7 +207,7 @@ async def transcribe(
             lang = language or DEFAULT_LANGUAGE
             t0 = time.time()
 
-            loop = asyncio.get_event_loop()
+            loop = asyncio.get_running_loop()
             result = await loop.run_in_executor(
                 None,
                 lambda: _pipe(
@@ -217,7 +224,8 @@ async def transcribe(
                 _total_processed += 1
 
             if response_format == "text":
-                return text
+                # مطابق OpenAI: متن خام با text/plain — نه رشته‌ی JSON کوت‌شده
+                return PlainTextResponse(text)
             elif response_format == "verbose_json":
                 return {"text": text, "language": lang, "duration": elapsed, "model": MODEL_NAME}
             else:
