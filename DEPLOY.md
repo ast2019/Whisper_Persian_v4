@@ -51,7 +51,7 @@ Coolify → **Add New Resource → Database → MySQL**.
 ---
 
 ### ② Whisper Persian v4  (موتور STT)
-Coolify → **Add New Resource → Dockerfile-based** → گیت `ast2019/Whisper_Persian_v4`، برنچ `main`.
+Coolify → **Add New Resource → Dockerfile-based** → گیت `ast2019/Whisper_Persian_v4`، برنچ `reborn-voice`.
 
 - **پورت:** `3000`
 - ⚠️ **build سنگین است** (دانلود مدل + torch هنگام build). در تنظیمات Resource،
