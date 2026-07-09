@@ -192,7 +192,7 @@ print(resp.json()["text"])
 
 1. در Coolify → **Add New Resource** → **Dockerfile-based**
 2. ریپو: `ast2019/Whisper_Persian_v4`
-3. Branch: `main`
+3. Branch: `reborn-voice`
 4. Port: **3000**
 
 ### ۲. تنظیم شبکه داخلی (مهم!)
