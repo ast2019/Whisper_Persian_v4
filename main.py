@@ -20,6 +20,7 @@ import asyncio
 import tempfile
 import logging
 import threading
+import warnings
 from pathlib import Path
 from contextlib import asynccontextmanager
 
@@ -49,7 +50,16 @@ CACHE_DIR     = os.environ.get("HF_HOME", "/app/models")
 MAX_FILE_SIZE_MB = int(os.environ.get("MAX_FILE_SIZE_MB", 100))
 MAX_CONCURRENT   = int(os.environ.get("MAX_CONCURRENT", 2))
 REQUEST_TIMEOUT  = int(os.environ.get("REQUEST_TIMEOUT", 600))
+QUEUE_WAIT_TIMEOUT = int(os.environ.get("QUEUE_WAIT_TIMEOUT", 300))
 PORT             = int(os.environ.get("PORT", 3000))
+
+# transformers v5 مسیر پارامتر را از inputs به input_features تغییر می‌دهد.
+# تا زمان مهاجرت کامل pipeline، این هشدار تکراری را غیرفعال می‌کنیم.
+warnings.filterwarnings(
+    "ignore",
+    message="The input name `inputs` is deprecated\\. Please make sure to use `input_features` instead\\.",
+    category=FutureWarning,
+)
 
 # ─── State ─────────────────────────────────────────────────────────
 
@@ -115,6 +125,10 @@ app = FastAPI(
 
 @app.middleware("http")
 async def timeout_middleware(request: Request, call_next):
+    # transcription ممکن است روی CPU بسیار طولانی باشد (۱۰-۳۰ دقیقه یا بیشتر).
+    # timeout عمومی باعث 504 زودهنگام و retry تهاجمی upstream می‌شود.
+    if request.url.path == "/v1/audio/transcriptions":
+        return await call_next(request)
     try:
         return await asyncio.wait_for(call_next(request), timeout=REQUEST_TIMEOUT)
     except asyncio.TimeoutError:
@@ -186,7 +200,10 @@ async def transcribe(
             _waiting_jobs += 1
 
         try:
-            await asyncio.wait_for(_model_lock.acquire(), timeout=30)
+            if QUEUE_WAIT_TIMEOUT > 0:
+                await asyncio.wait_for(_model_lock.acquire(), timeout=QUEUE_WAIT_TIMEOUT)
+            else:
+                await _model_lock.acquire()
             acquired = True
         except asyncio.TimeoutError:
             acquired = False
@@ -197,8 +214,15 @@ async def transcribe(
         if not acquired:
             with _state_lock:
                 _total_errors += 1
-            raise HTTPException(status_code=429,
-                detail=f"Server busy — max {MAX_CONCURRENT} concurrent. Active: {_active_jobs}")
+            retry_after = max(1, QUEUE_WAIT_TIMEOUT // 2) if QUEUE_WAIT_TIMEOUT > 0 else 30
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    f"Server busy — queue wait timeout ({QUEUE_WAIT_TIMEOUT}s). "
+                    f"max_concurrent={MAX_CONCURRENT}, active={_active_jobs}, waiting={_waiting_jobs}"
+                ),
+                headers={"Retry-After": str(retry_after)},
+            )
 
         with _state_lock:
             _active_jobs += 1
