@@ -221,6 +221,7 @@ print(resp.json()["text"])
 | `MAX_FILE_SIZE_MB` | `100` | حداکثر اندازه فایل |
 | `MAX_CONCURRENT` | `2` | حداکثر درخواست همزمان |
 | `REQUEST_TIMEOUT` | `600` | تایم‌اوت ثانیه |
+| `QUEUE_WAIT_TIMEOUT` | `300` | بیشترین زمان انتظار در صف (ثانیه). اگر `0` باشد نامحدود |
 | `PORT` | `3000` | پورت سرویس |
 | `LOG_LEVEL` | `INFO` | سطح لاگ |
 
@@ -309,7 +310,7 @@ Whisper_Persian_v4/
 ### Concurrency:
 
 - `MAX_CONCURRENT=2` یعنی حداکثر ۲ فایل همزمان پردازش می‌شن
-- درخواست سوم ۳۰ ثانیه منتظر می‌مونه، بعد 429 برمی‌گردونه
+- درخواست‌های جدید تا `QUEUE_WAIT_TIMEOUT` در صف می‌مونن، بعد 429 برمی‌گردونن
 - افزایش `MAX_CONCURRENT` → نیاز به RAM بیشتر (هر درخواست ~2GB)
 
 ### محدودیت اندازه فایل:
@@ -498,12 +499,13 @@ docker build --no-cache -t whisper-stt .
 ### خطای 429 (Server Busy):
 
 ```json
-{"detail": "Server busy — max 2 concurrent requests"}
+{"detail": "Server busy — queue wait timeout (...) ..."}
 ```
 
-**راه‌حل:** `MAX_CONCURRENT` رو زیاد کن (اگه RAM کافی داری):
+**راه‌حل:** `MAX_CONCURRENT` رو زیاد کن (اگه RAM کافی داری) یا `QUEUE_WAIT_TIMEOUT` رو بالا ببر:
 ```env
 MAX_CONCURRENT=4
+QUEUE_WAIT_TIMEOUT=900
 ```
 
 ### خطای 504 (Timeout):
@@ -513,13 +515,14 @@ MAX_CONCURRENT=4
 ```
 
 **دلایل:**
-- فایل صوتی خیلی بلنده
-- CPU ضعیفه
+- endpointهای غیر از ترنسکریپشن بیش از حد کند هستند
+- یا زیرساخت/پروکسی بالادستی تایم‌اوت کوتاه‌تری دارد
 
 **راه‌حل:**
 ```env
 REQUEST_TIMEOUT=900  # ۱۵ دقیقه
 ```
+> نکته: endpoint `POST /v1/audio/transcriptions` از timeout عمومی برنامه مستثناست و با صف داخلی کنترل می‌شود.
 
 ### خطای OOM (Out of Memory):
 
